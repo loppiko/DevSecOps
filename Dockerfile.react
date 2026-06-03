@@ -1,11 +1,22 @@
-FROM node:latest
+FROM node:20-bookworm-slim AS build
 
 WORKDIR /app
 
+ARG REACT_APP_API_URL=/api
+ENV REACT_APP_API_URL=${REACT_APP_API_URL}
+
+COPY frontend/package*.json ./
+
+RUN npm ci
+
 COPY frontend/ .
 
-RUN npm install
+RUN npm run build
 
-ENV REACT_APP_API_URL=http://express-app:3001
+FROM nginx:1.27-alpine
 
-CMD [ "npm", "start" ]
+COPY nginx.react.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/build /usr/share/nginx/html
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1/ || exit 1

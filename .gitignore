@@ -113,6 +113,11 @@ acs-*.bib
 *.lzs
 
 node_modules/
+frontend/build/
+coverage/
+.env
+.env.*
+!.env.example
 
 # uncomment this for glossaries-extra (will ignore makeindex's style files!)
 # *.ist
@@ -276,3 +281,10 @@ TSWLatexianTemp*
 
 # Makeindex log files
 *.lpz
+
+security-report.md
+security-report-pl.md
+architecture.md
+arch-temp-copy.md
+main.pdf
+security-report.pdf

@@ -1,79 +1,152 @@
-Aby przenieść aplikację składającą się z MongoDB, Express, i React do Kubernetes, musimy przemyśleć sposób, w jaki te komponenty będą się komunikować i jak będą zarządzane w klastrze Kubernetes. Poniżej znajduje się schemat komunikacji i struktura Kubernetes oraz wyjaśnienie każdego z elementów.
-Schemat komunikacji
+# DevSecOps Cloud Project
 
-    MongoDB: Baza danych, do której aplikacja Express będzie się podłączać.
-    Express: Aplikacja backendowa, która będzie obsługiwać żądania HTTP i komunikować się z MongoDB.
-    React: Aplikacja frontendowa, która będzie komunikować się z serwerem Express poprzez endpointy HTTP.
+This repository contains a simple containerized MERN application:
 
-Struktura Kubernetes
+- MongoDB database,
+- Express backend,
+- React frontend served by Nginx.
 
-    Pod: Najmniejsza jednostka w Kubernetes, może zawierać jeden lub więcej kontenerów.
-    Deployment: Abstrakcja nad podami, zarządza skalowaniem, aktualizacjami i replikacją.
-    Service: Stały adres IP dla podów, umożliwia komunikację wewnątrz klastra Kubernetes.
-    ConfigMap/Secret: Przechowywanie konfiguracji i wrażliwych danych (jak hasła, klucze).
+The project includes a simplified DevSecOps setup with Docker builds, Docker Compose, Kubernetes manifests, GitHub Actions CI, dependency analysis, Trivy image scanning and basic secret management.
 
-Struktura
-1. MongoDB
+## Architecture
 
-    Pod: Uruchomienie kontenera MongoDB.
-    Service: Eksponowanie MongoDB w sieci klastra.
-    Persistent Volume: Przechowywanie danych MongoDB.
+React is served by Nginx. Browser requests to `/api/*` are proxied by Nginx to the backend service. Express connects to MongoDB by using `MONGO_URL`.
 
-2. Express
+```mermaid
+flowchart LR
+    user[User Browser] --> react["React and Nginx"]
+    react -->|"/api proxy"| express[Express API]
+    express -->|"MongoDB connection"| mongo[(MongoDB)]
+```
 
-    Pod: Uruchomienie kontenera aplikacji Express.
-    Deployment: Zarządzanie podami aplikacji Express.
-    Service: Eksponowanie aplikacji Express w sieci klastra.
+## Local Run With Docker Compose
 
-3. React
+Create local environment variables:
 
-    Pod: Uruchomienie kontenera aplikacji React.
-    Deployment: Zarządzanie podami aplikacji React.
-    Service: Eksponowanie aplikacji React jako LoadBalancer lub NodePort dla dostępu zewnętrznego.
+```bash
+cp .env.example .env
+```
 
-Wyjaśnienie
+Start the full stack:
 
-    MongoDB:
-        Pod: Kontener z MongoDB uruchamiany w Kubernetes.
-        Service: Umożliwia aplikacji Express znalezienie i połączenie się z MongoDB za pomocą stałego adresu IP wewnątrz klastra.
-        Persistent Volume: Zabezpiecza dane przed utratą podczas restartu poda.
+```bash
+docker compose up --build
+```
 
-    Express:
-        Pod: Kontener z aplikacją Express.
-        Deployment: Zapewnia skalowalność i wysoką dostępność aplikacji Express. Kubernetes monitoruje stan poda i w razie potrzeby uruchamia nowe instancje.
-        Service: Umożliwia aplikacji React komunikację z Express poprzez stały adres IP wewnątrz klastra.
+The frontend is available at:
 
-    React:
-        Pod: Kontener z aplikacją React.
-        Deployment: Zapewnia skalowalność i wysoką dostępność aplikacji React.
-        Service: Jeśli aplikacja ma być dostępna z internetu, używa się LoadBalancer lub NodePort, aby uzyskać dostęp do aplikacji z zewnątrz klastra.
+```bash
+http://localhost:3000
+```
 
-Komunikacja
+The backend health endpoint is available at:
 
-    React komunikuje się z Express poprzez Service, który eksponuje Express na stałym adresie IP wewnątrz klastra.
-    Express komunikuje się z MongoDB poprzez Service, który eksponuje MongoDB na stałym adresie IP wewnątrz klastra.
+```bash
+http://localhost:3001/health
+```
 
-Podsumowanie
+## Docker Image Build
 
-Przeniesienie aplikacji do Kubernetes wymaga zdefiniowania deploymentów i serwisów dla każdego z komponentów aplikacji. To pozwala na skalowanie, wysoką dostępność i zarządzanie każdą częścią aplikacji niezależnie. W następnym kroku można by było napisać odpowiednie pliki YAML, które definiują tę strukturę.
+Build images locally:
 
+```bash
+./docker-run.sh
+```
 
+Use a custom tag:
 
-### Opis
+```bash
+IMAGE_TAG="$(git rev-parse --short HEAD)" ./docker-run.sh
+```
 
-Wyjaśnienie
+Push images only when needed:
 
-    MongoDB:
-        Definicja Persistent Volume (PV) i Persistent Volume Claim (PVC) dla trwałego przechowywania danych.
-        Deployment dla MongoDB z 1 repliką i montowaniem wolumenu.
-        Service dla MongoDB, aby umożliwić komunikację wewnątrz klastra.
+```bash
+PUSH_IMAGES=true IMAGE_TAG="$(git rev-parse --short HEAD)" ./docker-run.sh
+```
 
-    Express:
-        Deployment z 2 replikami aplikacji Express.
-        Service typu ClusterIP, aby umożliwić React komunikację z Express.
+## Kubernetes Run
 
-    React:
-        Deployment z 2 replikami aplikacji React.
-        Service typu LoadBalancer dla zewnętrznego dostępu do aplikacji React.
+The Kubernetes setup contains:
 
-Możesz teraz użyć tych plików YAML do uruchomienia swojej aplikacji w klastrze Kubernetes. W przypadku korzystania z osobnych plików YAML, po prostu załaduj je wszystkie jeden po drugim za pomocą komendy kubectl apply -f <filename>.
+- `mongo-kuber.yaml` with Secret, ConfigMap, PV, PVC, Deployment and Service,
+- `express-kuber.yaml` with Deployment and Service,
+- `react-kuber.yaml` with Deployment and NodePort Service.
+
+Apply manifests:
+
+```bash
+./kubernetes-run.sh
+```
+
+Delete manifests:
+
+```bash
+./delete-kuber.sh
+```
+
+The React service uses NodePort `30000`. For local access through port-forward:
+
+```bash
+kubectl port-forward service/react-service 3000:3000
+```
+
+Then open:
+
+```bash
+http://localhost:3000
+```
+
+## Secrets
+
+Do not commit real secrets.
+
+Local secret values should be kept in `.env`, based on `.env.example`. The `.env` files are ignored by Git.
+
+Kubernetes uses `mongo-secret`. The repository contains placeholder values for a lab environment. For a real environment, create the secret outside Git:
+
+```bash
+kubectl create secret generic mongo-secret \
+  --from-literal=username="$MONGO_USERNAME" \
+  --from-literal=password="$MONGO_PASSWORD" \
+  --from-literal=root-username="$MONGO_ROOT_USERNAME" \
+  --from-literal=root-password="$MONGO_ROOT_PASSWORD"
+```
+
+GitHub Actions image publishing requires repository secrets:
+
+- `DOCKERHUB_USERNAME`,
+- `DOCKERHUB_TOKEN`.
+
+## CI Pipeline
+
+The pipeline is defined in `.github/workflows/devsecops.yml`.
+
+It runs on pull requests and pushes to `main` or `master`:
+
+- installs backend and frontend dependencies with `npm ci`,
+- builds the React frontend,
+- builds MongoDB, Express and React Docker images,
+- runs `npm audit` for backend and frontend,
+- scans Docker images with Trivy,
+- uploads security reports as CI artifacts,
+- pushes images to Docker Hub on main branch pushes when Docker Hub secrets are configured.
+
+Images are tagged with the commit SHA:
+
+- `loppiko/cloud-project:mongo-<commit-sha>`,
+- `loppiko/cloud-project:express-<commit-sha>`,
+- `loppiko/cloud-project:react-<commit-sha>`.
+
+## Security Reports
+
+The CI workflow uploads:
+
+- `backend-npm-audit.json`,
+- `frontend-npm-audit.json`,
+- `frontend-runtime-npm-audit.json`,
+- `trivy-mongo.txt`,
+- `trivy-express.txt`,
+- `trivy-react.txt`.
+
+The vulnerability response process is described in `security-report.md`.

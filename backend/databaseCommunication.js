@@ -64,6 +64,15 @@ app.get('/', (req, res) => {
     res.json("Hello in my world!");
 })
 
+app.get('/health', async (req, res) => {
+    try {
+        await client.db(config["database"]).command({ ping: 1 });
+        res.status(200).json({ status: "ok" });
+    } catch (error) {
+        res.status(503).json({ status: "unavailable" });
+    }
+})
+
 
 app.listen(config["port"], () => {
     console.log(`Current port: ${config["port"]}`)

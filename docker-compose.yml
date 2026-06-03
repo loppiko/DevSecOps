@@ -1,0 +1,49 @@
+services:
+  mongo:
+    build:
+      context: .
+      dockerfile: Dockerfile.mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-change-root-password}
+      MONGO_INITDB_DATABASE: ${MONGO_DATABASE:-mydatabase}
+      MONGO_APP_USERNAME: ${MONGO_USERNAME:-appuser}
+      MONGO_APP_PASSWORD: ${MONGO_PASSWORD:-change-me-in-real-environments}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mongosh --quiet -u \"$${MONGO_INITDB_ROOT_USERNAME}\" -p \"$${MONGO_INITDB_ROOT_PASSWORD}\" --authenticationDatabase admin --eval \"db.adminCommand('ping')\"",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  express-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.express
+    environment:
+      MONGO_DATABASE: ${MONGO_DATABASE:-mydatabase}
+      MONGO_URL: mongodb://${MONGO_USERNAME:-appuser}:${MONGO_PASSWORD:-change-me-in-real-environments}@mongo:27017/${MONGO_DATABASE:-mydatabase}?authSource=${MONGO_DATABASE:-mydatabase}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "3001:3001"
+
+  react:
+    build:
+      context: .
+      dockerfile: Dockerfile.react
+      args:
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-/api}
+    depends_on:
+      - express-service
+    ports:
+      - "3000:80"
+
+volumes:
+  mongo-data:

@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+node_modules
+**/node_modules
+**/build
+**/coverage
+reports
+npm-debug.log
+Dockerfile*
+docker-compose.yml
+*.md

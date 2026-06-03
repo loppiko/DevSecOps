@@ -1,0 +1,158 @@
+name: DevSecOps Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+env:
+  IMAGE_REPOSITORY: loppiko/cloud-project
+
+jobs:
+  build-and-scan:
+    name: Build and scan application
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set image tag
+        run: echo "IMAGE_TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+
+      - name: Prepare report directory
+        run: mkdir -p reports
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          CI: false
+          REACT_APP_API_URL: /api
+        run: npm run build
+
+      - name: Audit backend dependencies
+        id: audit_backend
+        working-directory: backend
+        continue-on-error: true
+        run: npm audit --audit-level=high --json > ../reports/backend-npm-audit.json
+
+      - name: Audit all frontend dependencies
+        working-directory: frontend
+        continue-on-error: true
+        run: npm audit --audit-level=high --json > ../reports/frontend-npm-audit.json
+
+      - name: Audit frontend runtime dependencies
+        id: audit_frontend_runtime
+        working-directory: frontend
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high --json > ../reports/frontend-runtime-npm-audit.json
+
+      - name: Build MongoDB image
+        run: docker build -t "$IMAGE_REPOSITORY:mongo-$IMAGE_TAG" -f Dockerfile.mongo .
+
+      - name: Build backend image
+        run: docker build -t "$IMAGE_REPOSITORY:express-$IMAGE_TAG" -f Dockerfile.express .
+
+      - name: Build frontend image
+        run: docker build -t "$IMAGE_REPOSITORY:react-$IMAGE_TAG" -f Dockerfile.react .
+
+      - name: Scan MongoDB image with Trivy
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.IMAGE_REPOSITORY }}:mongo-${{ env.IMAGE_TAG }}
+          format: table
+          output: reports/trivy-mongo.txt
+          severity: HIGH,CRITICAL
+          exit-code: 0
+
+      - name: Scan backend image with Trivy
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.IMAGE_REPOSITORY }}:express-${{ env.IMAGE_TAG }}
+          format: table
+          output: reports/trivy-express.txt
+          severity: HIGH,CRITICAL
+          exit-code: 0
+
+      - name: Scan frontend image with Trivy
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.IMAGE_REPOSITORY }}:react-${{ env.IMAGE_TAG }}
+          format: table
+          output: reports/trivy-react.txt
+          severity: HIGH,CRITICAL
+          exit-code: 0
+
+      - name: Enforce dependency audit gate
+        if: steps.audit_backend.outcome == 'failure' || steps.audit_frontend_runtime.outcome == 'failure'
+        run: |
+          echo "Runtime dependency audit found HIGH or CRITICAL vulnerabilities. See uploaded reports."
+          exit 1
+
+      - name: Enforce Trivy gate for MongoDB image
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.IMAGE_REPOSITORY }}:mongo-${{ env.IMAGE_TAG }}
+          severity: HIGH,CRITICAL
+          exit-code: 1
+          ignore-unfixed: true
+
+      - name: Enforce Trivy gate for backend image
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.IMAGE_REPOSITORY }}:express-${{ env.IMAGE_TAG }}
+          severity: HIGH,CRITICAL
+          exit-code: 1
+          ignore-unfixed: true
+
+      - name: Enforce Trivy gate for frontend image
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.IMAGE_REPOSITORY }}:react-${{ env.IMAGE_TAG }}
+          severity: HIGH,CRITICAL
+          exit-code: 1
+          ignore-unfixed: true
+
+      - name: Upload security reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: reports/
+
+      - name: Login to Docker Hub
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push images
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        run: |
+          docker push "$IMAGE_REPOSITORY:mongo-$IMAGE_TAG"
+          docker push "$IMAGE_REPOSITORY:express-$IMAGE_TAG"
+          docker push "$IMAGE_REPOSITORY:react-$IMAGE_TAG"
