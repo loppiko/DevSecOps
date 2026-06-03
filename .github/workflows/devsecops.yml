@@ -80,7 +80,7 @@ jobs:
         run: docker build -t "$IMAGE_REPOSITORY:react-$IMAGE_TAG" -f Dockerfile.react .
 
       - name: Scan MongoDB image with Trivy
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE_REPOSITORY }}:mongo-${{ env.IMAGE_TAG }}
           format: table
@@ -89,7 +89,7 @@ jobs:
           exit-code: 0
 
       - name: Scan backend image with Trivy
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE_REPOSITORY }}:express-${{ env.IMAGE_TAG }}
           format: table
@@ -98,7 +98,7 @@ jobs:
           exit-code: 0
 
       - name: Scan frontend image with Trivy
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE_REPOSITORY }}:react-${{ env.IMAGE_TAG }}
           format: table
@@ -113,7 +113,7 @@ jobs:
           exit 1
 
       - name: Enforce Trivy gate for MongoDB image
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE_REPOSITORY }}:mongo-${{ env.IMAGE_TAG }}
           severity: HIGH,CRITICAL
@@ -121,7 +121,7 @@ jobs:
           ignore-unfixed: true
 
       - name: Enforce Trivy gate for backend image
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE_REPOSITORY }}:express-${{ env.IMAGE_TAG }}
           severity: HIGH,CRITICAL
@@ -129,7 +129,7 @@ jobs:
           ignore-unfixed: true
 
       - name: Enforce Trivy gate for frontend image
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE_REPOSITORY }}:react-${{ env.IMAGE_TAG }}
           severity: HIGH,CRITICAL
